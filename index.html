@@ -1076,113 +1076,139 @@ function processFechRows(rows, sourceLabel){
   // célula de data estiver vazia ou com typo. Sem isso, cai no filtro por data.
   const yearGuess = (state.period && state.period.start) ? +state.period.start.slice(0,4) : new Date().getFullYear();
   const srcMonthKey = fechMonthKeyFromLabel(sourceLabel, yearGuess);
-  // A partir daqui o dashboard só considera o bloco COMERCIAL (colunas A–M) da
-  // planilha de Fechamento — o bloco VENDAS SUPERAÇÃO (colunas O–AA) é ignorado
-  // de propósito, a pedido explícito: só a informação do comercial deve alimentar
-  // este dashboard.
+  // A planilha é dividida em blocos de 13 colunas (+1 de espaço) cada, cada um
+  // com um título na 1ª linha ("COMERCIAL", "MILLENE"...) e cabeçalho "DATA,
+  // PL. FINANCEIRO..." na 2ª. A quantidade e os nomes dos blocos já mudaram
+  // mais de uma vez mês a mês (COMERCIAL/VENDAS SUPERAÇÃO → MILLENE/VENDAS
+  // SUPERAÇÃO → branco/DUDA/VENDAS SUPERAÇÃO → MILLENE/DUDA/SUPERAÇÃO...) e o
+  // título às vezes vem em branco (ex.: planilha de setembro/2026) — por isso
+  // os limites de cada bloco são achados pela linha de CABEÇALHO (sempre tem
+  // "DATA" a cada 14 colunas, mesmo quando o título em cima está vazio), não
+  // pelo título. O título só decide inclusão: processa todo bloco encontrado,
+  // EXCETO o(s) que se chamarem exatamente "SUPERAÇÃO" ou "VENDAS SUPERAÇÃO"
+  // — esse é, de propósito, o bloco de vendas internas/orgânicas que não deve
+  // alimentar o dashboard, não importa como o resto da planilha esteja
+  // organizado no mês. Um bloco sem título (vazio) ENTRA por padrão — é mais
+  // seguro incluir vendas de um vendedor sem nome na planilha do que excluir
+  // silenciosamente um time inteiro de vendas reais.
+  const titleRow = rows[0] || [];
+  const headerRow = rows[1] || [];
+  const blockIdxs = [];
+  for(let blockIdx=0; blockIdx*14<headerRow.length && blockIdx<8; blockIdx++){
+    const headerCell = (headerRow[blockIdx*14]||'').trim().toUpperCase();
+    if(headerCell!=='DATA') break;
+    const title = (titleRow[blockIdx*14]||'').trim().toUpperCase();
+    if(title==='SUPERAÇÃO' || title==='VENDAS SUPERAÇÃO') continue;
+    blockIdxs.push(blockIdx);
+  }
   // Uma linha com ALUNO em branco mas com PLANO/valor preenchido é uma continuação
   // da matrícula da linha anterior (ex.: taxa de matrícula lançada como linha
   // separada logo abaixo da mensalidade) e não uma venda nova — soma o valor na
   // venda anterior em vez de criar um registro à parte (evita tanto "venda
   // fantasma" quanto colisão de chave com outra venda do mesmo aluno/plano/dia).
-  let lastKey = null;
-  const sigToKey = new Map();   // assinatura de conteúdo -> chave — pra pular linha duplicada na planilha
+  // "lastKey" e "sigToKey" ficam por bloco — a herança de família e a detecção
+  // de linha duplicada não devem atravessar de um vendedor pro outro.
+  const lastKeyPerBlock = {};
+  const sigToKeyPerBlock = {};
+  blockIdxs.forEach(idx=>{ lastKeyPerBlock[idx]=null; sigToKeyPerBlock[idx]=new Map(); });
+  // Mais de um bloco pode ter sua própria linha "PREVISÃO" (cada vendedor fecha
+  // o mês com a dela) — soma todas aqui e grava uma vez só, no fim, pro mês.
+  let previsaoSoma = null;
   for(let i=2;i<rows.length;i++){
     const row = rows[i];
-    const b = row.slice(0,13);
-    const [data, plfin, aluno, fonte, plano, opcao, mensalidade, pospago, contato, pagamento, dia, status, obs] = b;
-    // Linha de rodapé "PREVISÃO" da própria planilha — não é venda, não é linha de
-    // continuação. Guarda o valor dela à parte (usado em "Valor bruto vendido") e
-    // pula pro resto do processamento, senão ela caía na regra de "continuação"
-    // e inflava a última venda real da lista com o valor do rodapé inteiro.
-    if((data||'').trim().toUpperCase()==='PREVISÃO'){
-      // A planilha já mantém aqui os totais oficiais: MENSALIDADE (G) + PÓS-PAGO
-      // (H) = bruto vendido, e o valor logo depois do rótulo "CANCELAMENTO" = o
-      // churn do mês. Lê o churn direto daqui — é a fonte de verdade, porque na
-      // planilha o cancelamento é marcado pela COR da linha e nem sempre o
-      // status da linha chega a virar "CHURN".
-      const cancelIdx = b.map(x=>(x||'').trim().toUpperCase()).indexOf('CANCELAMENTO');
-      const previsaoEntry = {
-        mensalidade: toFloatBR(mensalidade), pospago: toFloatBR(pospago),
-        cancelamento: (cancelIdx>=0 && cancelIdx+1<b.length) ? toFloatBR(b[cancelIdx+1]) : null,
-      };
-      // Guarda por mês (srcMonthKey da aba/arquivo) — com mais de um mês carregado
-      // ao mesmo tempo (ex.: Agosto + Setembro), cada um precisa da SUA linha
-      // Previsão, senão trocar o período no filtro não muda "Valor bruto vendido"
-      // nem o churn em R$ (ficavam travados na última planilha processada).
-      // Sem srcMonthKey (nome do arquivo sem mês reconhecível), NÃO guarda em
-      // lugar nenhum — um fallback "global" aqui é o que causava o travamento;
-      // melhor deixar quem usa recalcular a partir das vendas do período.
-      if(srcMonthKey) state.fechamento.previsaoPorMes[srcMonthKey] = previsaoEntry;
-      continue;
-    }
-    const alunoClean = (aluno||'').trim();
-    const valor = toFloatBR(mensalidade) + toFloatBR(pospago);
-    if(!alunoClean){
-      if(lastKey && (valor>0 || (plano||'').trim())){
-        const prev = state.fechamento.entries[lastKey];
-        if(prev){
-          prev.mensalidade += toFloatBR(mensalidade);
-          prev.pospago += toFloatBR(pospago);
-          // Não mexe em prev.plano — isso quebraria a classificação de modalidade
-          // (ex.: "UP" vira "UP + HIDRO 1x (TAXA DE MAT.)" e para de bater com
-          // nenhuma modalidade). A informação da linha extra vai só pra observação.
-          if((plano||'').trim()){
-            const extra = `${(plano||'').trim()}${(opcao||'').trim()?' ('+(opcao||'').trim()+')':''}`;
-            prev.obs = (prev.obs ? prev.obs + ' | ' : '') + `Linha adicional: ${extra}`;
+    for(const blockIdx of blockIdxs){
+      const base = blockIdx*14;
+      const b = row.slice(base, base+13);
+      const [data, plfin, aluno, fonte, plano, opcao, mensalidade, pospago, contato, pagamento, dia, status, obs] = b;
+      // Linha de rodapé "PREVISÃO" da própria planilha — não é venda, não é linha de
+      // continuação. Guarda o valor dela à parte (usado em "Valor bruto vendido") e
+      // pula pro resto do processamento, senão ela caía na regra de "continuação"
+      // e inflava a última venda real da lista com o valor do rodapé inteiro.
+      if((data||'').trim().toUpperCase()==='PREVISÃO'){
+        // A planilha já mantém aqui os totais oficiais: MENSALIDADE (G) + PÓS-PAGO
+        // (H) = bruto vendido, e o valor logo depois do rótulo "CANCELAMENTO" = o
+        // churn do mês. Lê o churn direto daqui — é a fonte de verdade, porque na
+        // planilha o cancelamento é marcado pela COR da linha e nem sempre o
+        // status da linha chega a virar "CHURN".
+        const cancelIdx = b.map(x=>(x||'').trim().toUpperCase()).indexOf('CANCELAMENTO');
+        if(!previsaoSoma) previsaoSoma = {mensalidade:0, pospago:0, cancelamento:0};
+        previsaoSoma.mensalidade += toFloatBR(mensalidade);
+        previsaoSoma.pospago += toFloatBR(pospago);
+        previsaoSoma.cancelamento += (cancelIdx>=0 && cancelIdx+1<b.length) ? toFloatBR(b[cancelIdx+1]) : 0;
+        continue;
+      }
+      const alunoClean = (aluno||'').trim();
+      const valor = toFloatBR(mensalidade) + toFloatBR(pospago);
+      if(!alunoClean){
+        const lastKey = lastKeyPerBlock[blockIdx];
+        if(lastKey && (valor>0 || (plano||'').trim())){
+          const prev = state.fechamento.entries[lastKey];
+          if(prev){
+            prev.mensalidade += toFloatBR(mensalidade);
+            prev.pospago += toFloatBR(pospago);
+            // Não mexe em prev.plano — isso quebraria a classificação de modalidade
+            // (ex.: "UP" vira "UP + HIDRO 1x (TAXA DE MAT.)" e para de bater com
+            // nenhuma modalidade). A informação da linha extra vai só pra observação.
+            if((plano||'').trim()){
+              const extra = `${(plano||'').trim()}${(opcao||'').trim()?' ('+(opcao||'').trim()+')':''}`;
+              prev.obs = (prev.obs ? prev.obs + ' | ' : '') + `Linha adicional: ${extra}`;
+            }
           }
         }
+        continue;
       }
-      continue;
+      let d = parseBRDate(data);
+      let dateGuessed = false;
+      if(!d){
+        // Data ausente/quebrada na planilha — NÃO joga a linha fora. Usa o mês da
+        // aba de origem; se nem isso der, joga no período selecionado. O importante
+        // é que a venda (e o valor dela, ex.: churn) não suma do dashboard.
+        if(srcMonthKey) d = `${srcMonthKey}-15`;
+        else if(state.period && state.period.start) d = state.period.start;
+        else d = isoDate(new Date());
+        dateGuessed = true;
+      }
+      const rawStatus = (status||'').trim().toUpperCase();
+      let statusClean = rawStatus;
+      let fonteClean = (fonte||'').trim();
+      let planoClean = (plano||'').trim();
+      let opcaoClean = (opcao||'').trim();
+      const lastKeyBefore = lastKeyPerBlock[blockIdx];
+      // Linha de 2º membro da família: duas pessoas fecham juntas, mesma forma de
+      // pagamento, e o status (às vezes fonte/plano/opção) fica só na linha de
+      // cima. Se veio sem status, herda o da venda logo acima — assim não some do
+      // caixa (nem vira "venda paga" quando a de cima é NEGOCIAÇÃO/A RECEBER/CHURN).
+      if(!rawStatus && lastKeyBefore && state.fechamento.entries[lastKeyBefore]){
+        const prevEntry = state.fechamento.entries[lastKeyBefore];
+        statusClean = prevEntry.status || '';
+        if(!fonteClean) fonteClean = prevEntry.fonte || '';
+        if(!planoClean) planoClean = prevEntry.plano || '';
+        if(!opcaoClean) opcaoClean = prevEntry.opcao || '';
+      }
+      // Linha duplicada na planilha (mesmo aluno, plano, opção, valor e status na
+      // mesma data) — conta uma vez só. Ex.: a mesma venda lançada 2x. Mantém o
+      // lastKey na 1ª ocorrência pra que uma linha de família logo abaixo herde
+      // o status certo.
+      const sig = `${d}|${alunoClean.toUpperCase()}|${planoClean.toUpperCase()}|${opcaoClean.toUpperCase()}|${toFloatBR(mensalidade)}|${toFloatBR(pospago)}|${statusClean}`;
+      const sigToKey = sigToKeyPerBlock[blockIdx];
+      if(sigToKey.has(sig)){ lastKeyPerBlock[blockIdx] = sigToKey.get(sig); continue; }
+      const key = `${blockIdx}|${d}|${alunoClean}|${planoClean}|${i}`;
+      sigToKey.set(sig, key);
+      let obsClean = (obs||'').trim();
+      if(dateGuessed && (data||'').trim()){
+        obsClean = (obsClean ? obsClean + ' | ' : '') + `⚠ data na planilha: "${(data||'').trim()}"`;
+      }
+      state.fechamento.entries[key] = {
+        date:d, srcMonthKey: srcMonthKey||null, dateGuessed,
+        aluno:alunoClean, fonte:fonteClean, plano:planoClean,
+        opcao:opcaoClean, obs:obsClean,
+        mensalidade: toFloatBR(mensalidade), pospago: toFloatBR(pospago), status: statusClean,
+      };
+      lastKeyPerBlock[blockIdx] = key;
+      added++;
     }
-    let d = parseBRDate(data);
-    let dateGuessed = false;
-    if(!d){
-      // Data ausente/quebrada na planilha — NÃO joga a linha fora. Usa o mês da
-      // aba de origem; se nem isso der, joga no período selecionado. O importante
-      // é que a venda (e o valor dela, ex.: churn) não suma do dashboard.
-      if(srcMonthKey) d = `${srcMonthKey}-15`;
-      else if(state.period && state.period.start) d = state.period.start;
-      else d = isoDate(new Date());
-      dateGuessed = true;
-    }
-    const rawStatus = (status||'').trim().toUpperCase();
-    let statusClean = rawStatus;
-    let fonteClean = (fonte||'').trim();
-    let planoClean = (plano||'').trim();
-    let opcaoClean = (opcao||'').trim();
-    // Linha de 2º membro da família: duas pessoas fecham juntas, mesma forma de
-    // pagamento, e o status (às vezes fonte/plano/opção) fica só na linha de
-    // cima. Se veio sem status, herda o da venda logo acima — assim não some do
-    // caixa (nem vira "venda paga" quando a de cima é NEGOCIAÇÃO/A RECEBER/CHURN).
-    if(!rawStatus && lastKey && state.fechamento.entries[lastKey]){
-      const prevEntry = state.fechamento.entries[lastKey];
-      statusClean = prevEntry.status || '';
-      if(!fonteClean) fonteClean = prevEntry.fonte || '';
-      if(!planoClean) planoClean = prevEntry.plano || '';
-      if(!opcaoClean) opcaoClean = prevEntry.opcao || '';
-    }
-    // Linha duplicada na planilha (mesmo aluno, plano, opção, valor e status na
-    // mesma data) — conta uma vez só. Ex.: a mesma venda lançada 2x. Mantém o
-    // lastKey na 1ª ocorrência pra que uma linha de família logo abaixo herde
-    // o status certo.
-    const sig = `${d}|${alunoClean.toUpperCase()}|${planoClean.toUpperCase()}|${opcaoClean.toUpperCase()}|${toFloatBR(mensalidade)}|${toFloatBR(pospago)}|${statusClean}`;
-    if(sigToKey.has(sig)){ lastKey = sigToKey.get(sig); continue; }
-    const key = `${d}|${alunoClean}|${planoClean}|${i}`;
-    sigToKey.set(sig, key);
-    let obsClean = (obs||'').trim();
-    if(dateGuessed && (data||'').trim()){
-      obsClean = (obsClean ? obsClean + ' | ' : '') + `⚠ data na planilha: "${(data||'').trim()}"`;
-    }
-    state.fechamento.entries[key] = {
-      date:d, srcMonthKey: srcMonthKey||null, dateGuessed,
-      aluno:alunoClean, fonte:fonteClean, plano:planoClean,
-      opcao:opcaoClean, obs:obsClean,
-      mensalidade: toFloatBR(mensalidade), pospago: toFloatBR(pospago), status: statusClean,
-    };
-    lastKey = key;
-    added++;
   }
+  if(previsaoSoma && srcMonthKey) state.fechamento.previsaoPorMes[srcMonthKey] = previsaoSoma;
   state.fechamento.uploads.push({fileName:sourceLabel, uploadedAt:new Date().toISOString(), count:added});
   saveState();
   renderAll();
