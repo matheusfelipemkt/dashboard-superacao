@@ -874,7 +874,11 @@ const fmtNum1 = n => (n===null||n===undefined||isNaN(n)) ? '—' : n.toLocaleStr
 /* ============================================================
    MODALITY COLOR ORDER (fixed, never cycled)
    ============================================================ */
-const MODALITY_ORDER = ['Tráfego ao Perfil','Personal','Natação','Hidroginástica','Corrida','TotalPass'];
+// "Promoção (todas as modalidades)" é pra conjunto de anúncios que mistura as 3
+// modalidades num plano só (ex.: campanha de Black Friday) — mapear esses aqui em
+// vez de forçar numa modalidade específica, senão o CPL/leads dela some tudo em
+// cima de só uma modalidade e distorce a comparação entre elas.
+const MODALITY_ORDER = ['Tráfego ao Perfil','Personal','Natação','Hidroginástica','Corrida','TotalPass','Promoção (todas as modalidades)'];
 const MODALITY_COLORS = {
   'Tráfego ao Perfil':'#3987e5',
   'Personal':'#d6407a',
@@ -882,6 +886,7 @@ const MODALITY_COLORS = {
   'Hidroginástica':'#c98500',
   'Corrida':'#f0a8c4',
   'TotalPass':'#7fb8f2',
+  'Promoção (todas as modalidades)':'#e8c547',
 };
 function colorForModality(name){ return MODALITY_COLORS[name] || '#5c7a99'; }
 function orderedModalityKeys(agg){
