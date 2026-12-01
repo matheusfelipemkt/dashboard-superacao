@@ -2119,7 +2119,11 @@ function renderFechamentoPage(){
     if(up==='UP'||up==='START'||up==='SKY'||up==='TOTALPASS') return 'Personal';
     return null;
   }
-  const planoItems = Object.entries(sales.reduce((agg,s)=>{
+  // Vendas por modalidade, tipo de opção e origem são classificações de vendas
+  // FECHADAS (pago+a receber+churn) — não filtram por canal pago de propósito,
+  // senão indicação/orgânico/presencial sumiriam desses gráficos. Também não
+  // incluem negociação/sem status (ainda não é venda de verdade).
+  const planoItems = Object.entries(vendasFechadas.reduce((agg,s)=>{
       const m = planoModalidade(s.plano);
       if(!m) return agg;
       agg[m]=(agg[m]||0)+1; return agg;
@@ -2127,19 +2131,19 @@ function renderFechamentoPage(){
     .sort((a,b)=>b[1]-a[1]).map(([label,value])=>({label,value,color:colorForModality(label)}));
   renderPieChart('fechChartPlanos', planoItems, {formatter:fmtInt});
 
-  const outrosVendaAgg = sales.reduce((agg,s)=>{
+  const outrosVendaAgg = vendasFechadas.reduce((agg,s)=>{
     if(planoModalidade(s.plano)) return agg;
     const label = (s.plano||'').trim() || '—';
     agg[label]=(agg[label]||0)+1; return agg;
   },{});
   const outrosVendaItems = Object.entries(outrosVendaAgg).sort((a,b)=>b[1]-a[1]);
   const comModalidadeCount = planoItems.reduce((s,i)=>s+i.value,0);
-  const semModalidadeCount = sales.length - comModalidadeCount;
+  const semModalidadeCount = vendasFechadas.length - comModalidadeCount;
   const fechModalidadeNoteEl = document.getElementById('fechModalidadeNote');
   if(fechModalidadeNoteEl){
     fechModalidadeNoteEl.textContent = semModalidadeCount>0
-      ? `${fmtInt(comModalidadeCount)} das ${fmtInt(sales.length)} vendas do mês têm modalidade reconhecida (Natação, Hidro ou Personal). As outras ${fmtInt(semModalidadeCount)} estão na tabela "Outros tipos de venda" logo abaixo.`
-      : `Todas as ${fmtInt(sales.length)} vendas do mês têm modalidade reconhecida (Natação, Hidro ou Personal).`;
+      ? `${fmtInt(comModalidadeCount)} das ${fmtInt(vendasFechadas.length)} vendas fechadas do mês têm modalidade reconhecida (Natação, Hidro ou Personal). As outras ${fmtInt(semModalidadeCount)} estão na tabela "Outros tipos de venda" logo abaixo.`
+      : `Todas as ${fmtInt(vendasFechadas.length)} vendas fechadas do mês têm modalidade reconhecida (Natação, Hidro ou Personal).`;
   }
   const fechOutrosNoteEl = document.getElementById('fechOutrosNote');
   if(fechOutrosNoteEl){
@@ -2148,12 +2152,12 @@ function renderFechamentoPage(){
   document.getElementById('fechOutrosVendaTable').innerHTML = `
     <thead><tr><th>Tipo</th><th>Vendas</th><th>% do total</th></tr></thead>
     <tbody>${outrosVendaItems.length ? outrosVendaItems.map(([label,count])=>`
-      <tr><td class="strong">${escapeHtml(label)}</td><td>${fmtInt(count)}</td><td>${sales.length>0?fmtPct(count/sales.length*100):'—'}</td></tr>
+      <tr><td class="strong">${escapeHtml(label)}</td><td>${fmtInt(count)}</td><td>${vendasFechadas.length>0?fmtPct(count/vendasFechadas.length*100):'—'}</td></tr>
     `).join('') : '<tr><td colspan="3" class="empty-hint">Nenhuma venda fora das modalidades no período.</td></tr>'}</tbody>`;
 
   // Coluna OPÇÃO da planilha (ANUAL/MENSAL/SEMESTRAL/...) — mostra se as vendas do
   // período são majoritariamente mensal, anual ou avulsa/outra.
-  const opcaoAgg = sales.reduce((agg,s)=>{
+  const opcaoAgg = vendasFechadas.reduce((agg,s)=>{
     const b = opcaoBucket(s.opcao);
     if(!agg[b]) agg[b] = {count:0, valor:0};
     agg[b].count++; agg[b].valor += (s.mensalidade+s.pospago);
@@ -2162,12 +2166,12 @@ function renderFechamentoPage(){
   const opcaoItems = Object.entries(opcaoAgg).sort((a,b)=>b[1].count-a[1].count);
   const fechOpcaoNoteEl = document.getElementById('fechOpcaoNote');
   if(fechOpcaoNoteEl){
-    fechOpcaoNoteEl.textContent = `Todas as ${fmtInt(sales.length)} vendas do mês, separadas por Mensal, Anual ou Semestral (coluna OPÇÃO da planilha).`;
+    fechOpcaoNoteEl.textContent = `Todas as ${fmtInt(vendasFechadas.length)} vendas fechadas do mês, separadas por Mensal, Anual ou Semestral (coluna OPÇÃO da planilha).`;
   }
   document.getElementById('fechOpcaoTable').innerHTML = `
     <thead><tr><th>Opção</th><th>Vendas</th><th>% do total</th><th>Valor somado</th></tr></thead>
     <tbody>${opcaoItems.length ? opcaoItems.map(([label,v])=>`
-      <tr><td class="strong">${escapeHtml(label)}</td><td>${fmtInt(v.count)}</td><td>${sales.length>0?fmtPct(v.count/sales.length*100):'—'}</td><td>${fmtCurrency(v.valor)}</td></tr>
+      <tr><td class="strong">${escapeHtml(label)}</td><td>${fmtInt(v.count)}</td><td>${vendasFechadas.length>0?fmtPct(v.count/vendasFechadas.length*100):'—'}</td><td>${fmtCurrency(v.valor)}</td></tr>
     `).join('') : '<tr><td colspan="4" class="empty-hint">Nenhuma venda no período.</td></tr>'}</tbody>`;
 
   // Motivos de churn: a OBSERVAÇÃO da planilha é onde a equipe registra o motivo
@@ -2217,14 +2221,14 @@ function renderFechamentoPage(){
     return 'Não informado';
   }
   const origemAgg = {};
-  sales.forEach(s=>{ const g = origemGroup(s.fonte); origemAgg[g] = (origemAgg[g]||0)+1; });
+  vendasFechadas.forEach(s=>{ const g = origemGroup(s.fonte); origemAgg[g] = (origemAgg[g]||0)+1; });
   const origemItems = Object.entries(origemAgg)
     .map(([label,value])=>({label,value,color:ORIGEM_COLORS[label]||'#7C8B96'}))
     .sort((a,b)=>b.value-a.value);
   renderPieChart('fechChartOrigem', origemItems, {formatter:fmtInt});
   const fechOrigemNoteEl = document.getElementById('fechOrigemNote');
   if(fechOrigemNoteEl){
-    fechOrigemNoteEl.textContent = `De onde vieram as ${fmtInt(sales.length)} vendas do mês (tráfego pago, indicação, orgânico etc.).`;
+    fechOrigemNoteEl.textContent = `De onde vieram as ${fmtInt(vendasFechadas.length)} vendas fechadas do mês (tráfego pago, indicação, orgânico etc.).`;
   }
 
   // "ARR novo/perdido do mês" = MRR NOVO/PERDIDO do mês × 12 (bookings/churn
