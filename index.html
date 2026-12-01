@@ -1928,7 +1928,6 @@ function renderFechamentoPage(){
   const mrrNovo = mrrRows.reduce((s,r)=>s+valorRecorrente(r),0);
 
   const ticket = sales.length>0 ? bruto/sales.length : null;
-  const pctCaidas = sales.length>0 ? aReceber.length/sales.length*100 : null;
   const totalInvest = Object.values(aggregateMeta()).reduce((s,a)=>s+a.spend,0);
   const cac = sales.length>0 ? totalInvest/sales.length : null;
 
@@ -2084,13 +2083,22 @@ function renderFechamentoPage(){
     <thead><tr><th>Data</th><th>Aluno</th><th>Plano</th><th>Valor</th><th>Status</th><th>Fonte (falta canal)</th></tr></thead>
     <tbody>${semCanalRows || '<tr><td colspan="6" class="empty-hint">Todas as vendas do período têm canal identificado.</td></tr>'}</tbody>`;
 
+  // "Vendas no período" / "Churn" / "% vendas a receber" agora usam a mesma
+  // contagem de canal pago (Tráfego Meta Ads ou LinkBio) do card "Vendas" da
+  // Home — antes contavam qualquer canal (indicação, orgânico, presencial
+  // etc.), dando um número bem maior e inconsistente com o resto do dashboard.
+  const vendasCanalPagoTop = vendasFechadas.filter(r=>acqCanal(r)==='trafego'||acqCanal(r)==='linkbio');
+  const pagoCanalPago = vendasCanalPagoTop.filter(r=>r.status==='PAGO');
+  const aReceberCanalPago = vendasCanalPagoTop.filter(r=>r.status==='A RECEBER');
+  const churnCanalPago = vendasCanalPagoTop.filter(r=>r.status==='CHURN');
+
   document.getElementById('fechKpis').innerHTML = [
-    kpiTile('Vendas no período', fmtInt(sales.length), `${fmtInt(pago.length)} pago · ${fmtInt(aReceber.length)} a receber · ${fmtInt(churn.length)} churn · ${fmtInt(negociacao.length + semStatus.length)} negociação/s‑status`),
+    kpiTile('Vendas no período', fmtInt(vendasCanalPagoTop.length), `Só canal pago (Tráfego/LinkBio): ${fmtInt(pagoCanalPago.length)} pago · ${fmtInt(aReceberCanalPago.length)} a receber · ${fmtInt(churnCanalPago.length)} churn. Negociação/sem status/outros canais têm cards próprios.`),
     kpiTile('Valor total de vendas', fmtCurrency(brutoVendido), 'Mensalidade + pós-pago da linha "Previsão" da planilha'),
-    kpiTile('Churn', fmtInt(churn.length), `Linhas com status CHURN · ${sales.length>0?fmtPct(churn.length/sales.length*100):'—'} dos ${fmtInt(sales.length)} registros do mês`, 'var(--critical)'),
+    kpiTile('Churn', fmtInt(churnCanalPago.length), `Canal pago com status CHURN · ${vendasCanalPagoTop.length>0?fmtPct(churnCanalPago.length/vendasCanalPagoTop.length*100):'—'} das vendas de canal pago`, 'var(--critical)'),
     kpiTile('Em negociação', fmtInt(negociacao.length), `Linhas com status NEGOCIAÇÃO · ${fmtCurrency(valorDe(negociacao))} ainda não fechado (não conta em nenhuma métrica de receita)`, 'var(--warning)'),
     kpiTile('Sem status na planilha', fmtInt(semStatus.length), 'Registro com nome mas STATUS vazio (e que não herdou status de nenhuma linha acima) — conta em "Vendas no período", não conta como fechado', 'var(--c-outro)'),
-    kpiTileRing('% vendas a receber', pctCaidas, `${fmtInt(aReceber.length)} linhas com status A RECEBER ÷ ${fmtInt(sales.length)} registros do mês`, 'var(--warning)'),
+    kpiTileRing('% vendas a receber', vendasCanalPagoTop.length>0?(aReceberCanalPago.length/vendasCanalPagoTop.length*100):null, `${fmtInt(aReceberCanalPago.length)} a receber ÷ ${fmtInt(vendasCanalPagoTop.length)} vendas de canal pago`, 'var(--warning)'),
     kpiTile('Já está no caixa (Pago)', fmtCurrency(receitaReal), `Soma só da coluna MENSALIDADE de ${fmtInt(pago.length)} linhas com status PAGO (pós-pago/boleto pendente numa linha Pago não conta aqui)`),
     kpiTile('Ainda vamos receber (A Receber)', fmtCurrency(posPagoPendente), `Soma de MENSALIDADE + PÓS-PAGO de ${fmtInt(aReceber.length)} linhas com status A RECEBER`, 'var(--warning)'),
     kpiTile('MRR novo do mês (recorrente)', fmtCurrency(mrrNovo), `Receita recorrente contratada NAS VENDAS DESTE MÊS (não é o MRR total da base): ${fmtInt(mrrRows.length)} vendas Pago + A Receber com opção Anual ou Semestral. NÃO inclui churn, venda mensal (mês a mês), aula avulsa/diária, taxa de matrícula, avaliação ou pós-pago pontual (${fmtCurrency(mrrNaoRec)} desses ficaram de fora).`),
