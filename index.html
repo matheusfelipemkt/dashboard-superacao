@@ -640,7 +640,7 @@
         <div><b>Ticket médio</b> — quanto, em média, um aluno novo daquela modalidade paga por mês.</div>
         <div><b>LTV (Lifetime Value)</b> — quanto um aluno médio deve gerar de receita durante todo o tempo que fica treinando: ticket médio × tempo médio de permanência (hoje uma estimativa do time, ainda não calculada com churn real).</div>
         <div><b>LTV/CAC</b> — quantas vezes o valor que um aluno gera paga o custo de trazer ele. Acima de 3x costuma ser saudável; abaixo de 1x é prejuízo. Sempre calculado sobre o CAC pago, nunca o blended.</div>
-        <div class="acq-legend-warn"><b>Atenção:</b> o tile "CAC" mais acima nesta página usa investimento ÷ TODAS as vendas do período (todos os canais e status, inclusive negociação e churn) — por isso dá bem mais baixo. O "CAC pago" desta seção divide só pelas vendas novas de canal pago (Tráfego + LinkBio) que fecharam — é o número pra decisão de ads.</div>
+        <div class="acq-legend-warn"><b>Atenção:</b> o tile "CAC" mais acima nesta página já é o mesmo número do "CAC pago" daqui (canal pago, Tráfego + LinkBio). O "CAC blended" abaixo é só contexto — mostra o que o CAC seria se contasse indicação/orgânico também (sem custo de anúncio), nunca usar pra decisão de investimento.</div>
       </div>
     </details>
     <div class="card" id="acqPartialNote" style="display:none;margin-bottom:16px;border-color:var(--warning);">
@@ -1872,46 +1872,55 @@ function renderFechamentoPage(){
 
   const sales = fechSalesInPeriod();          // TODO registro do mês (qualquer status)
   const { start, end } = state.period;
-  const churn = sales.filter(s=>s.status==='CHURN');
-  const aReceber = sales.filter(s=>s.status==='A RECEBER');
-  const pago = sales.filter(s=>s.status==='PAGO');
+  const churnAllChannels = sales.filter(s=>s.status==='CHURN');
+  const aReceberAllChannels = sales.filter(s=>s.status==='A RECEBER');
+  const pagoAllChannels = sales.filter(s=>s.status==='PAGO');
   const negociacao = sales.filter(s=>s.status==='NEGOCIAÇÃO');
   // sales já é "todo registro do período"; totalEntries continua como alias pros
   // trechos que dependiam desse nome.
   const totalEntries = sales;
   const semStatus = sales.filter(r=> !FECH_COUNT_STATUSES.has(r.status) && r.status!=='NEGOCIAÇÃO');
   const valorDe = arr => arr.reduce((s,r)=>s+r.mensalidade+r.pospago,0);
-  const bruto = valorDe(sales);
+  // A pedido explícito: esta página só mostra métrica de canal pago (Tráfego
+  // Meta Ads + LinkBio) — nenhuma venda de indicação/orgânico/presencial entra
+  // em nada aqui, EXCETO "Valor total de vendas" (ver abaixo: é a linha
+  // "Previsão" lida direto da planilha, uma célula só — não dá pra separar por
+  // canal porque a planilha não guarda esse total quebrado por canal).
+  const isCanalPago = r => acqCanal(r)==='trafego' || acqCanal(r)==='linkbio';
+  const churn = churnAllChannels.filter(isCanalPago);
+  const aReceber = aReceberAllChannels.filter(isCanalPago);
+  const pago = pagoAllChannels.filter(isCanalPago);
+  const bruto = valorDe([...pago, ...aReceber, ...churn]);
   // "Valor total de vendas" = a linha "PREVISÃO" da própria planilha (Mensalidade +
-  // Pós-pago do rodapé), lida direto do CSV — não recalculado a partir das vendas.
-  // "bruto"/"sales" agora somam TODOS os registros do período (pago + a receber +
-  // churn + negociação + sem status) — base do Ticket médio, CAC e Aquisição.
+  // Pós-pago do rodapé), lida direto do CSV — não recalculado a partir das vendas,
+  // e por isso é a ÚNICA métrica desta página que ainda soma todos os canais
+  // (a planilha não guarda esse total quebrado por canal pago x resto).
   const previsaoPeriodo = previsaoParaPeriodo();   // já soma só os meses do período selecionado
   const brutoVendido = previsaoPeriodo
     ? previsaoPeriodo.mensalidade + previsaoPeriodo.pospago
     : valorDe(totalEntries);
-  // Churn em R$ = valor CANCELAMENTO da linha "PREVISÃO" da planilha. É a fonte
-  // de verdade: a planilha marca churn pela COR da linha e nem sempre o status
-  // vira "CHURN", então somar só as linhas com status CHURN fica abaixo do real.
-  // churnLabeladoValor = o que as linhas status=CHURN somam (mostrado no detalhe).
+  // Churn em R$ = soma das vendas de canal pago com status CHURN. (Antes vinha
+  // da linha "Previsão" da planilha, que é mais precisa pq a planilha marca
+  // churn pela COR da linha — mas aquele número é de todos os canais, não dá
+  // pra restringir a canal pago, então aqui usamos sempre o calculado por
+  // status.)
   const churnLabeladoValor = valorDe(churn);
-  const brutoChurn = (previsaoPeriodo && previsaoPeriodo.cancelamento!=null)
-    ? previsaoPeriodo.cancelamento
-    : churnLabeladoValor;
+  const brutoChurn = churnLabeladoValor;
   const validado = valorDe(pago) + valorDe(aReceber);
   // "Já está no caixa (Pago)" = soma SÓ da coluna MENSALIDADE das linhas com
-  // status PAGO (jeito que o time confere na planilha). Pós-pago/boleto pendente,
-  // mesmo numa linha PAGO, não conta como dinheiro no caixa.
+  // status PAGO de canal pago (jeito que o time confere na planilha). Pós-pago/
+  // boleto pendente, mesmo numa linha PAGO, não conta como dinheiro no caixa.
   const receitaReal = pago.reduce((s,r)=>s+r.mensalidade,0);
   const posPagoPendente = valorDe(aReceber);
   const liquido = bruto - brutoChurn;
 
   // ===== MRR novo (recorrente) =====
-  // Só entra contrato com compromisso: vendas Pago + A Receber com opção ANUAL
-  // ou SEMESTRAL. FICA DE FORA: churn (status CHURN não entra), venda MENSAL
-  // (mês a mês, sem contrato — não é recorrência garantida), aula avulsa/diária,
-  // taxa de matrícula, avaliação e pós-pago pontual. Valor = mensalidade (ou
-  // pós-pago como fallback quando a mensalidade veio vazia — comum em A RECEBER).
+  // Só entra contrato com compromisso: vendas Pago + A Receber (canal pago) com
+  // opção ANUAL ou SEMESTRAL. FICA DE FORA: churn (status CHURN não entra), venda
+  // MENSAL (mês a mês, sem contrato — não é recorrência garantida), aula avulsa/
+  // diária, taxa de matrícula, avaliação e pós-pago pontual. Valor = mensalidade
+  // (ou pós-pago como fallback quando a mensalidade veio vazia — comum em A
+  // RECEBER).
   function isRecorrente(r){
     const b = opcaoBucket(r.opcao);
     if(b!=='Anual' && b!=='Semestral') return false;
@@ -2046,7 +2055,7 @@ function renderFechamentoPage(){
   }
   const fechCanalNoteEl = document.getElementById('fechCanalNote');
   if(fechCanalNoteEl){
-    fechCanalNoteEl.textContent = `Só entra venda que já fechou (${fmtInt(vendasFechadas.length)} pago + a receber + churn). Negociação em aberto não conta — ainda não fechou por canal nenhum.`;
+    fechCanalNoteEl.textContent = `Só canal pago (Tráfego/LinkBio) e só venda que já fechou (${fmtInt(vendasFechadas.length)} pago + a receber + churn). Negociação em aberto não conta — ainda não fechou por canal nenhum.`;
   }
   const ligacaoList = salesCanal.filter(s=>s.canal==='ligacao');
   const whatsappList = salesCanal.filter(s=>s.canal==='whatsapp');
@@ -2081,26 +2090,20 @@ function renderFechamentoPage(){
     <thead><tr><th>Data</th><th>Aluno</th><th>Plano</th><th>Valor</th><th>Status</th><th>Fonte (falta canal)</th></tr></thead>
     <tbody>${semCanalRows || '<tr><td colspan="6" class="empty-hint">Todas as vendas do período têm canal identificado.</td></tr>'}</tbody>`;
 
-  // "Vendas no período" / "Churn" / "% vendas a receber" agora usam a mesma
-  // contagem de canal pago (Tráfego Meta Ads ou LinkBio) do card "Vendas" da
-  // Home — antes contavam qualquer canal (indicação, orgânico, presencial
-  // etc.), dando um número bem maior e inconsistente com o resto do dashboard.
-  const vendasCanalPagoTop = vendasFechadas.filter(r=>acqCanal(r)==='trafego'||acqCanal(r)==='linkbio');
-  const pagoCanalPago = vendasCanalPagoTop.filter(r=>r.status==='PAGO');
-  const aReceberCanalPago = vendasCanalPagoTop.filter(r=>r.status==='A RECEBER');
-  const churnCanalPago = vendasCanalPagoTop.filter(r=>r.status==='CHURN');
-
+  // "pago"/"aReceber"/"churn"/"vendasFechadas" já são só canal pago (filtrados
+  // lá em cima, perto da definição de "sales") — nada aqui embaixo mistura mais
+  // indicação/orgânico/presencial.
   document.getElementById('fechKpis').innerHTML = [
-    kpiTile('Vendas no período', fmtInt(vendasCanalPagoTop.length), `Só canal pago (Tráfego/LinkBio): ${fmtInt(pagoCanalPago.length)} pago · ${fmtInt(aReceberCanalPago.length)} a receber · ${fmtInt(churnCanalPago.length)} churn. Negociação/sem status/outros canais têm cards próprios.`),
-    kpiTile('Valor total de vendas', fmtCurrency(brutoVendido), 'Mensalidade + pós-pago da linha "Previsão" da planilha'),
-    kpiTile('Churn', fmtInt(churnCanalPago.length), `Canal pago com status CHURN · ${vendasCanalPagoTop.length>0?fmtPct(churnCanalPago.length/vendasCanalPagoTop.length*100):'—'} das vendas de canal pago`, 'var(--critical)'),
+    kpiTile('Vendas no período', fmtInt(vendasFechadas.length), `Canal pago (Tráfego/LinkBio): ${fmtInt(pago.length)} pago · ${fmtInt(aReceber.length)} a receber · ${fmtInt(churn.length)} churn. Negociação/sem status têm cards próprios; outros canais não entram em nada nesta página.`),
+    kpiTile('Valor total de vendas', fmtCurrency(brutoVendido), 'Mensalidade + pós-pago da linha "Previsão" da planilha — ÚNICA métrica desta página com todos os canais (célula única, não dá pra separar por canal)'),
+    kpiTile('Churn', fmtInt(churn.length), `Canal pago com status CHURN · ${vendasFechadas.length>0?fmtPct(churn.length/vendasFechadas.length*100):'—'} das vendas de canal pago`, 'var(--critical)'),
     kpiTile('Em negociação', fmtInt(negociacao.length), `Linhas com status NEGOCIAÇÃO · ${fmtCurrency(valorDe(negociacao))} ainda não fechado (não conta em nenhuma métrica de receita)`, 'var(--warning)'),
     kpiTile('Sem status na planilha', fmtInt(semStatus.length), 'Registro com nome mas STATUS vazio (e que não herdou status de nenhuma linha acima) — conta em "Vendas no período", não conta como fechado', 'var(--c-outro)'),
-    kpiTileRing('% vendas a receber', vendasCanalPagoTop.length>0?(aReceberCanalPago.length/vendasCanalPagoTop.length*100):null, `${fmtInt(aReceberCanalPago.length)} a receber ÷ ${fmtInt(vendasCanalPagoTop.length)} vendas de canal pago`, 'var(--warning)'),
-    kpiTile('Já está no caixa (Pago)', fmtCurrency(receitaReal), `TODOS OS CANAIS (não só canal pago): soma só da coluna MENSALIDADE de ${fmtInt(pago.length)} linhas com status PAGO (pós-pago/boleto pendente numa linha Pago não conta aqui). É dinheiro real, por isso conta indicação/orgânico/presencial também — não é pra bater com o card "Vendas" (canal pago).`),
-    kpiTile('Ainda vamos receber (A Receber)', fmtCurrency(posPagoPendente), `TODOS OS CANAIS: soma de MENSALIDADE + PÓS-PAGO de ${fmtInt(aReceber.length)} linhas com status A RECEBER (não é pra bater com o card "Vendas", que é só canal pago)`, 'var(--warning)'),
-    kpiTile('MRR novo do mês (recorrente)', fmtCurrency(mrrNovo), `TODOS OS CANAIS: receita recorrente contratada NAS VENDAS DESTE MÊS (não é o MRR total da base): ${fmtInt(mrrRows.length)} vendas Pago + A Receber com opção Anual ou Semestral. NÃO inclui churn, venda mensal (mês a mês), aula avulsa/diária, taxa de matrícula, avaliação ou pós-pago pontual (${fmtCurrency(mrrNaoRec)} desses ficaram de fora).`),
-    kpiTile('ARR novo do mês (recorrente × 12)', fmtCurrency(mrrNovo*12), `TODOS OS CANAIS: MRR novo do mês (${fmtCurrency(mrrNovo)}) × 12 — projeção anualizada só das vendas recorrentes (Anual/Semestral) FECHADAS NESTE MÊS. NÃO é o ARR total da base de alunos ativos, só o valor anualizado do que entrou agora.`),
+    kpiTileRing('% vendas a receber', vendasFechadas.length>0?(aReceber.length/vendasFechadas.length*100):null, `${fmtInt(aReceber.length)} a receber ÷ ${fmtInt(vendasFechadas.length)} vendas de canal pago`, 'var(--warning)'),
+    kpiTile('Já está no caixa (Pago)', fmtCurrency(receitaReal), `Canal pago: soma só da coluna MENSALIDADE de ${fmtInt(pago.length)} linhas com status PAGO (pós-pago/boleto pendente numa linha Pago não conta aqui)`),
+    kpiTile('Ainda vamos receber (A Receber)', fmtCurrency(posPagoPendente), `Canal pago: soma de MENSALIDADE + PÓS-PAGO de ${fmtInt(aReceber.length)} linhas com status A RECEBER`, 'var(--warning)'),
+    kpiTile('MRR novo do mês (recorrente)', fmtCurrency(mrrNovo), `Canal pago: receita recorrente contratada NAS VENDAS DESTE MÊS (não é o MRR total da base): ${fmtInt(mrrRows.length)} vendas Pago + A Receber com opção Anual ou Semestral. NÃO inclui churn, venda mensal (mês a mês), aula avulsa/diária, taxa de matrícula, avaliação ou pós-pago pontual (${fmtCurrency(mrrNaoRec)} desses ficaram de fora).`),
+    kpiTile('ARR novo do mês (recorrente × 12)', fmtCurrency(mrrNovo*12), `Canal pago: MRR novo do mês (${fmtCurrency(mrrNovo)}) × 12 — projeção anualizada só das vendas recorrentes (Anual/Semestral) FECHADAS NESTE MÊS. NÃO é o ARR total da base de alunos ativos, só o valor anualizado do que entrou agora.`),
     // Ticket médio e CAC agora são os MESMOS número da seção Aquisição ("Geral
     // blended") — antes essa página tinha uma segunda conta, "bruta", com o
     // mesmo nome e um valor BEM PARECIDO mas DIFERENTE (ex.: R$152,33 aqui vs
@@ -2147,8 +2150,8 @@ function renderFechamentoPage(){
   const fechModalidadeNoteEl = document.getElementById('fechModalidadeNote');
   if(fechModalidadeNoteEl){
     fechModalidadeNoteEl.textContent = semModalidadeCount>0
-      ? `${fmtInt(comModalidadeCount)} das ${fmtInt(vendasFechadas.length)} vendas fechadas do mês (todos os canais) têm modalidade reconhecida (Natação, Hidro ou Personal). As outras ${fmtInt(semModalidadeCount)} estão na tabela "Outros tipos de venda" logo abaixo.`
-      : `Todas as ${fmtInt(vendasFechadas.length)} vendas fechadas do mês (todos os canais) têm modalidade reconhecida (Natação, Hidro ou Personal).`;
+      ? `${fmtInt(comModalidadeCount)} das ${fmtInt(vendasFechadas.length)} vendas fechadas do mês (canal pago) têm modalidade reconhecida (Natação, Hidro ou Personal). As outras ${fmtInt(semModalidadeCount)} estão na tabela "Outros tipos de venda" logo abaixo.`
+      : `Todas as ${fmtInt(vendasFechadas.length)} vendas fechadas do mês (canal pago) têm modalidade reconhecida (Natação, Hidro ou Personal).`;
   }
   const fechOutrosNoteEl = document.getElementById('fechOutrosNote');
   if(fechOutrosNoteEl){
@@ -2171,7 +2174,7 @@ function renderFechamentoPage(){
   const opcaoItems = Object.entries(opcaoAgg).sort((a,b)=>b[1].count-a[1].count);
   const fechOpcaoNoteEl = document.getElementById('fechOpcaoNote');
   if(fechOpcaoNoteEl){
-    fechOpcaoNoteEl.textContent = `Todas as ${fmtInt(vendasFechadas.length)} vendas fechadas do mês (todos os canais), separadas por Mensal, Anual ou Semestral (coluna OPÇÃO da planilha).`;
+    fechOpcaoNoteEl.textContent = `Todas as ${fmtInt(vendasFechadas.length)} vendas fechadas do mês (canal pago), separadas por Mensal, Anual ou Semestral (coluna OPÇÃO da planilha).`;
   }
   document.getElementById('fechOpcaoTable').innerHTML = `
     <thead><tr><th>Opção</th><th>Vendas</th><th>% do total</th><th>Valor somado</th></tr></thead>
@@ -2233,7 +2236,7 @@ function renderFechamentoPage(){
   renderPieChart('fechChartOrigem', origemItems, {formatter:fmtInt});
   const fechOrigemNoteEl = document.getElementById('fechOrigemNote');
   if(fechOrigemNoteEl){
-    fechOrigemNoteEl.textContent = `De onde vieram as ${fmtInt(vendasFechadas.length)} vendas fechadas do mês, todos os canais (tráfego pago, indicação, orgânico etc. — esse gráfico existe justamente pra mostrar essa mistura, por isso não é filtrado por canal pago).`;
+    fechOrigemNoteEl.textContent = `De onde vieram as ${fmtInt(vendasFechadas.length)} vendas de canal pago do mês — como a página inteira já só considera Tráfego/LinkBio, esse gráfico mostra a divisão entre os dois (compare com os cards "Vendas novas — Tráfego/LinkBio" da seção Aquisição logo abaixo).`;
   }
 
   // "ARR novo/perdido do mês" = MRR NOVO/PERDIDO do mês × 12 (bookings/churn
@@ -2244,15 +2247,15 @@ function renderFechamentoPage(){
   const arrNovo = mrrNovo*12;
   const arrPerdido = brutoChurn*12;
   const healthRows = [
-    ['Bruto vendido (linha "Previsão" da planilha, todos os canais)', fmtCurrency(brutoVendido)],
-    ['Vendas validadas (pago + a receber, todos os canais)', fmtCurrency(validado)],
-    ['Já está no caixa do Superação (status Pago, todos os canais)', fmtCurrency(receitaReal)],
-    ['Ainda vamos receber (status A Receber, todos os canais)', fmtCurrency(posPagoPendente)],
-    ['MRR novo do mês (todos os canais — só Anual/Semestral — sem churn, mensal, avulso, taxa de matrícula ou avaliação)', fmtCurrency(mrrNovo)],
+    ['Bruto vendido (linha "Previsão" da planilha — único valor com todos os canais, célula única)', fmtCurrency(brutoVendido)],
+    ['Vendas validadas (pago + a receber, canal pago)', fmtCurrency(validado)],
+    ['Já está no caixa do Superação (status Pago, canal pago)', fmtCurrency(receitaReal)],
+    ['Ainda vamos receber (status A Receber, canal pago)', fmtCurrency(posPagoPendente)],
+    ['MRR novo do mês (canal pago — só Anual/Semestral — sem churn, mensal, avulso, taxa de matrícula ou avaliação)', fmtCurrency(mrrNovo)],
     ['ARR novo do mês (MRR novo do mês × 12 — NÃO é o ARR total da base, só as vendas fechadas neste mês)', fmtCurrency(arrNovo)],
-    ['MRR perdido do mês (churn, valor CANCELAMENTO da planilha, todos os canais)', fmtCurrency(brutoChurn)],
+    ['MRR perdido do mês (canal pago, status CHURN)', fmtCurrency(brutoChurn)],
     ['ARR perdido do mês (MRR perdido do mês × 12 — NÃO é o ARR total da base, só o churn deste mês)', fmtCurrency(arrPerdido)],
-    ['Valor líquido (bruto - churn, todos os canais)', fmtCurrency(liquido)],
+    ['Valor líquido (bruto - churn, canal pago)', fmtCurrency(liquido)],
   ];
   document.getElementById('fechHealthTable').innerHTML = `<tbody>${healthRows.map(r=>`<tr><td>${r[0]}</td><td class="strong" style="text-align:right;">${r[1]}</td></tr>`).join('')}</tbody>`;
 
