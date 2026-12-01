@@ -30,5 +30,9 @@
   "Personal | Lins 17 KM | 18 + | Homens e Mulheres": {
     "modalidade": "Personal",
     "tipo": "formulario"
+  },
+  "BLACK | LINS 10 KM | CIDADES EXCLUIDAS | ADV+": {
+    "modalidade": "Promoção (todas as modalidades)",
+    "tipo": "formulario"
   }
 }

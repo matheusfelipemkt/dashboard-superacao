@@ -11,6 +11,7 @@
     "kommo/2026-11-novembro-leads.csv"
   ],
   "meta": [
-    "meta/2026-jun-out-adsets-diario.csv"
+    "meta/2026-jun-out-adsets-diario.csv",
+    "meta/2026-11-novembro-adsets-diario.csv"
   ]
 }
