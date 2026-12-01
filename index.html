@@ -1625,7 +1625,10 @@ function renderHome(){
     ? previsaoPeriodo.cancelamento
     : churnSales.reduce((s,r)=>s+r.mensalidade+r.pospago,0);
   const liquido = bruto - brutoChurn;
-  const conversao = leadsGerados>0 ? (sales.length/leadsGerados*100) : null;
+  // Taxa de conversão usa a mesma contagem do card "Vendas" (canal pago, Pago+A
+  // Receber+Churn) — antes dividia pelos 129 registros de qualquer status/canal,
+  // inflando a taxa com venda que não tem nada a ver com o tráfego pago.
+  const conversao = leadsGerados>0 ? (vendasCanalPago.length/leadsGerados*100) : null;
   const cac = sales.length>0 ? totalInvest/sales.length : null;
 
   document.getElementById('homeKpis').innerHTML = [
@@ -1633,7 +1636,7 @@ function renderHome(){
     kpiTile('CPL médio', cplMedio!==null?fmtCurrency(cplMedio):'—', 'Campanhas de leads (form. + mensagens)', 'var(--c-trafego)'),
     kpiTile('Leads gerados', fmtInt(leadGenLeads), 'Meta Ads no período', 'var(--c-trafego)'),
     kpiTile('Vendas', fmtInt(vendasCanalPago.length), 'Pago + a receber + churn, só de quem veio de canal pago (Tráfego Meta Ads ou LinkBio)'),
-    kpiTileRing('Taxa de conversão', conversao, `${fmtInt(sales.length)} registros de venda ÷ ${fmtInt(leadsGerados)} leads do Kommo no período`),
+    kpiTileRing('Taxa de conversão', conversao, `${fmtInt(vendasCanalPago.length)} vendas de canal pago ÷ ${fmtInt(leadsGerados)} leads do Kommo no período`),
     kpiTile('Valor bruto vendido', fmtCurrency(brutoVendido), 'Mensalidade + pós-pago da linha "Previsão" da planilha (não recalculado a partir das linhas)'),
     kpiTile('CAC', cac!==null?fmtCurrency(cac):'—', `Investimento Meta Ads ÷ ${fmtInt(sales.length)} registros de venda (todos os status). Para decisão de ads use o "CAC pago" da seção Aquisição`, 'var(--c-trafego)'),
     kpiTile('Valor líquido', fmtCurrency(liquido), `Valor bruto vendido − ${fmtCurrency(brutoChurn)} de churn (valor CANCELAMENTO da planilha)`),
