@@ -1927,9 +1927,7 @@ function renderFechamentoPage(){
   const mrrNaoRec = [...pago, ...aReceber].filter(r=>!isRecorrente(r)).reduce((s,r)=>s+valorRecorrente(r),0);
   const mrrNovo = mrrRows.reduce((s,r)=>s+valorRecorrente(r),0);
 
-  const ticket = sales.length>0 ? bruto/sales.length : null;
   const totalInvest = Object.values(aggregateMeta()).reduce((s,a)=>s+a.spend,0);
-  const cac = sales.length>0 ? totalInvest/sales.length : null;
 
   // ============ AQUISIÇÃO (CAC / LTV) — fonte única de verdade ============
   // Vendas novas = Pago + A Receber + Churn, excluindo negociação/sem status e
@@ -2099,12 +2097,19 @@ function renderFechamentoPage(){
     kpiTile('Em negociação', fmtInt(negociacao.length), `Linhas com status NEGOCIAÇÃO · ${fmtCurrency(valorDe(negociacao))} ainda não fechado (não conta em nenhuma métrica de receita)`, 'var(--warning)'),
     kpiTile('Sem status na planilha', fmtInt(semStatus.length), 'Registro com nome mas STATUS vazio (e que não herdou status de nenhuma linha acima) — conta em "Vendas no período", não conta como fechado', 'var(--c-outro)'),
     kpiTileRing('% vendas a receber', vendasCanalPagoTop.length>0?(aReceberCanalPago.length/vendasCanalPagoTop.length*100):null, `${fmtInt(aReceberCanalPago.length)} a receber ÷ ${fmtInt(vendasCanalPagoTop.length)} vendas de canal pago`, 'var(--warning)'),
-    kpiTile('Já está no caixa (Pago)', fmtCurrency(receitaReal), `Soma só da coluna MENSALIDADE de ${fmtInt(pago.length)} linhas com status PAGO (pós-pago/boleto pendente numa linha Pago não conta aqui)`),
-    kpiTile('Ainda vamos receber (A Receber)', fmtCurrency(posPagoPendente), `Soma de MENSALIDADE + PÓS-PAGO de ${fmtInt(aReceber.length)} linhas com status A RECEBER`, 'var(--warning)'),
-    kpiTile('MRR novo do mês (recorrente)', fmtCurrency(mrrNovo), `Receita recorrente contratada NAS VENDAS DESTE MÊS (não é o MRR total da base): ${fmtInt(mrrRows.length)} vendas Pago + A Receber com opção Anual ou Semestral. NÃO inclui churn, venda mensal (mês a mês), aula avulsa/diária, taxa de matrícula, avaliação ou pós-pago pontual (${fmtCurrency(mrrNaoRec)} desses ficaram de fora).`),
-    kpiTile('ARR novo do mês (recorrente × 12)', fmtCurrency(mrrNovo*12), `MRR novo do mês (${fmtCurrency(mrrNovo)}) × 12 — projeção anualizada só das vendas recorrentes (Anual/Semestral) FECHADAS NESTE MÊS. NÃO é o ARR total da base de alunos ativos, só o valor anualizado do que entrou agora.`),
-    kpiTile('Ticket médio', ticket!==null?fmtCurrency(ticket):'—', `Valor de TODOS os ${fmtInt(sales.length)} registros do mês (mensalidade+pós-pago, inclusive diária/avulso/negociação/churn) ÷ nº de registros — número bruto, não é ticket de venda fechada`, 'var(--c-trafego)'),
-    kpiTile('CAC', cac!==null?fmtCurrency(cac):'—', `Investimento Meta Ads ÷ ${fmtInt(sales.length)} registros do mês (todos os status). Use o "CAC pago" da seção Aquisição pra decisão de investimento`, 'var(--c-trafego)'),
+    kpiTile('Já está no caixa (Pago)', fmtCurrency(receitaReal), `TODOS OS CANAIS (não só canal pago): soma só da coluna MENSALIDADE de ${fmtInt(pago.length)} linhas com status PAGO (pós-pago/boleto pendente numa linha Pago não conta aqui). É dinheiro real, por isso conta indicação/orgânico/presencial também — não é pra bater com o card "Vendas" (canal pago).`),
+    kpiTile('Ainda vamos receber (A Receber)', fmtCurrency(posPagoPendente), `TODOS OS CANAIS: soma de MENSALIDADE + PÓS-PAGO de ${fmtInt(aReceber.length)} linhas com status A RECEBER (não é pra bater com o card "Vendas", que é só canal pago)`, 'var(--warning)'),
+    kpiTile('MRR novo do mês (recorrente)', fmtCurrency(mrrNovo), `TODOS OS CANAIS: receita recorrente contratada NAS VENDAS DESTE MÊS (não é o MRR total da base): ${fmtInt(mrrRows.length)} vendas Pago + A Receber com opção Anual ou Semestral. NÃO inclui churn, venda mensal (mês a mês), aula avulsa/diária, taxa de matrícula, avaliação ou pós-pago pontual (${fmtCurrency(mrrNaoRec)} desses ficaram de fora).`),
+    kpiTile('ARR novo do mês (recorrente × 12)', fmtCurrency(mrrNovo*12), `TODOS OS CANAIS: MRR novo do mês (${fmtCurrency(mrrNovo)}) × 12 — projeção anualizada só das vendas recorrentes (Anual/Semestral) FECHADAS NESTE MÊS. NÃO é o ARR total da base de alunos ativos, só o valor anualizado do que entrou agora.`),
+    // Ticket médio e CAC agora são os MESMOS número da seção Aquisição ("Geral
+    // blended") — antes essa página tinha uma segunda conta, "bruta", com o
+    // mesmo nome e um valor BEM PARECIDO mas DIFERENTE (ex.: R$152,33 aqui vs
+    // R$152,83 na Aquisição), o que parecia bug mas era só duas fórmulas
+    // coexistindo com o mesmo rótulo. Removida a duplicata — só uma fórmula,
+    // sempre a de canal pago (vendas novas: pago+a receber+churn, sem
+    // negociação/addon).
+    kpiTile('Ticket médio', ticketMedioGeral!==null?fmtCurrency(ticketMedioGeral):'—', 'Canal pago — igual à linha "Geral (blended)" da seção Aquisição logo abaixo', 'var(--c-trafego)'),
+    kpiTile('CAC', cacPago!==null?fmtCurrency(cacPago):'—', 'Investimento ÷ vendas novas de canal pago (Tráfego+LinkBio) — igual ao "CAC pago" da seção Aquisição', 'var(--c-trafego)'),
     kpiTile('LTV/CAC', ltvCacGeral!==null?ltvCacGeral.toFixed(2)+'x':'—', 'LTV (ticket × tempo médio de permanência) ÷ CAC pago — igual ao "Geral (blended)" da seção Aquisição', 'var(--c-trafego)', 'topLtvCacValue'),
   ].join('');
 
@@ -2142,8 +2147,8 @@ function renderFechamentoPage(){
   const fechModalidadeNoteEl = document.getElementById('fechModalidadeNote');
   if(fechModalidadeNoteEl){
     fechModalidadeNoteEl.textContent = semModalidadeCount>0
-      ? `${fmtInt(comModalidadeCount)} das ${fmtInt(vendasFechadas.length)} vendas fechadas do mês têm modalidade reconhecida (Natação, Hidro ou Personal). As outras ${fmtInt(semModalidadeCount)} estão na tabela "Outros tipos de venda" logo abaixo.`
-      : `Todas as ${fmtInt(vendasFechadas.length)} vendas fechadas do mês têm modalidade reconhecida (Natação, Hidro ou Personal).`;
+      ? `${fmtInt(comModalidadeCount)} das ${fmtInt(vendasFechadas.length)} vendas fechadas do mês (todos os canais) têm modalidade reconhecida (Natação, Hidro ou Personal). As outras ${fmtInt(semModalidadeCount)} estão na tabela "Outros tipos de venda" logo abaixo.`
+      : `Todas as ${fmtInt(vendasFechadas.length)} vendas fechadas do mês (todos os canais) têm modalidade reconhecida (Natação, Hidro ou Personal).`;
   }
   const fechOutrosNoteEl = document.getElementById('fechOutrosNote');
   if(fechOutrosNoteEl){
@@ -2166,7 +2171,7 @@ function renderFechamentoPage(){
   const opcaoItems = Object.entries(opcaoAgg).sort((a,b)=>b[1].count-a[1].count);
   const fechOpcaoNoteEl = document.getElementById('fechOpcaoNote');
   if(fechOpcaoNoteEl){
-    fechOpcaoNoteEl.textContent = `Todas as ${fmtInt(vendasFechadas.length)} vendas fechadas do mês, separadas por Mensal, Anual ou Semestral (coluna OPÇÃO da planilha).`;
+    fechOpcaoNoteEl.textContent = `Todas as ${fmtInt(vendasFechadas.length)} vendas fechadas do mês (todos os canais), separadas por Mensal, Anual ou Semestral (coluna OPÇÃO da planilha).`;
   }
   document.getElementById('fechOpcaoTable').innerHTML = `
     <thead><tr><th>Opção</th><th>Vendas</th><th>% do total</th><th>Valor somado</th></tr></thead>
@@ -2228,7 +2233,7 @@ function renderFechamentoPage(){
   renderPieChart('fechChartOrigem', origemItems, {formatter:fmtInt});
   const fechOrigemNoteEl = document.getElementById('fechOrigemNote');
   if(fechOrigemNoteEl){
-    fechOrigemNoteEl.textContent = `De onde vieram as ${fmtInt(vendasFechadas.length)} vendas fechadas do mês (tráfego pago, indicação, orgânico etc.).`;
+    fechOrigemNoteEl.textContent = `De onde vieram as ${fmtInt(vendasFechadas.length)} vendas fechadas do mês, todos os canais (tráfego pago, indicação, orgânico etc. — esse gráfico existe justamente pra mostrar essa mistura, por isso não é filtrado por canal pago).`;
   }
 
   // "ARR novo/perdido do mês" = MRR NOVO/PERDIDO do mês × 12 (bookings/churn
@@ -2239,15 +2244,15 @@ function renderFechamentoPage(){
   const arrNovo = mrrNovo*12;
   const arrPerdido = brutoChurn*12;
   const healthRows = [
-    ['Bruto vendido (linha "Previsão" da planilha)', fmtCurrency(brutoVendido)],
-    ['Vendas validadas (pago + a receber)', fmtCurrency(validado)],
-    ['Já está no caixa do Superação (status Pago)', fmtCurrency(receitaReal)],
-    ['Ainda vamos receber (status A Receber)', fmtCurrency(posPagoPendente)],
-    ['MRR novo do mês (só Anual/Semestral — sem churn, mensal, avulso, taxa de matrícula ou avaliação)', fmtCurrency(mrrNovo)],
+    ['Bruto vendido (linha "Previsão" da planilha, todos os canais)', fmtCurrency(brutoVendido)],
+    ['Vendas validadas (pago + a receber, todos os canais)', fmtCurrency(validado)],
+    ['Já está no caixa do Superação (status Pago, todos os canais)', fmtCurrency(receitaReal)],
+    ['Ainda vamos receber (status A Receber, todos os canais)', fmtCurrency(posPagoPendente)],
+    ['MRR novo do mês (todos os canais — só Anual/Semestral — sem churn, mensal, avulso, taxa de matrícula ou avaliação)', fmtCurrency(mrrNovo)],
     ['ARR novo do mês (MRR novo do mês × 12 — NÃO é o ARR total da base, só as vendas fechadas neste mês)', fmtCurrency(arrNovo)],
-    ['MRR perdido do mês (churn, valor CANCELAMENTO da planilha)', fmtCurrency(brutoChurn)],
+    ['MRR perdido do mês (churn, valor CANCELAMENTO da planilha, todos os canais)', fmtCurrency(brutoChurn)],
     ['ARR perdido do mês (MRR perdido do mês × 12 — NÃO é o ARR total da base, só o churn deste mês)', fmtCurrency(arrPerdido)],
-    ['Valor líquido (bruto - churn, inclui tudo)', fmtCurrency(liquido)],
+    ['Valor líquido (bruto - churn, todos os canais)', fmtCurrency(liquido)],
   ];
   document.getElementById('fechHealthTable').innerHTML = `<tbody>${healthRows.map(r=>`<tr><td>${r[0]}</td><td class="strong" style="text-align:right;">${r[1]}</td></tr>`).join('')}</tbody>`;
 
