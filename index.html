@@ -1085,6 +1085,16 @@ function processFechRows(rows, sourceLabel){
   // célula de data estiver vazia ou com typo. Sem isso, cai no filtro por data.
   const yearGuess = (state.period && state.period.start) ? +state.period.start.slice(0,4) : new Date().getFullYear();
   const srcMonthKey = fechMonthKeyFromLabel(sourceLabel, yearGuess);
+  // Re-subir o CSV de um mês (ex.: a planilha de novembro atualizada) substitui
+  // SÓ as vendas daquele mês — nunca precisa apagar tudo ("trocar arquivo") só
+  // pra atualizar um mês sem perder os outros já carregados. Sem srcMonthKey
+  // (nome de arquivo sem mês reconhecível), não mexe em nada — não dá pra saber
+  // com segurança o que apagar.
+  if(srcMonthKey){
+    Object.keys(state.fechamento.entries).forEach(key=>{
+      if(state.fechamento.entries[key].srcMonthKey===srcMonthKey) delete state.fechamento.entries[key];
+    });
+  }
   // A planilha é dividida em blocos de 13 colunas (+1 de espaço) cada, cada um
   // com um título na 1ª linha ("COMERCIAL", "MILLENE"...) e cabeçalho "DATA,
   // PL. FINANCEIRO..." na 2ª. A quantidade e os nomes dos blocos já mudaram
