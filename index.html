@@ -1118,25 +1118,34 @@ function processFechRows(rows, sourceLabel){
     const row = rows[i];
     for(const blockIdx of blockIdxs){
       const base = blockIdx*14;
-      const b = row.slice(base, base+13);
-      const [data, plfin, aluno, fonte, plano, opcao, mensalidade, pospago, contato, pagamento, dia, status, obs] = b;
-      // Linha de rodapé "PREVISÃO" da própria planilha — não é venda, não é linha de
-      // continuação. Guarda o valor dela à parte (usado em "Valor bruto vendido") e
-      // pula pro resto do processamento, senão ela caía na regra de "continuação"
-      // e inflava a última venda real da lista com o valor do rodapé inteiro.
-      if((data||'').trim().toUpperCase()==='PREVISÃO'){
-        // A planilha já mantém aqui os totais oficiais: MENSALIDADE (G) + PÓS-PAGO
-        // (H) = bruto vendido, e o valor logo depois do rótulo "CANCELAMENTO" = o
-        // churn do mês. Lê o churn direto daqui — é a fonte de verdade, porque na
-        // planilha o cancelamento é marcado pela COR da linha e nem sempre o
+      // A linha "PREVISÃO" de qualquer bloco que não seja o primeiro costuma vir
+      // deslocada 1 coluna pra trás (o rótulo cai na coluna de espaço antes do
+      // bloco, não na coluna DATA dele — provavelmente célula mesclada na
+      // planilha). Confere as duas posições possíveis antes de tratar a linha
+      // como venda normal, senão esse rodapé é lido como se fosse uma linha de
+      // continuação (ou simplesmente ignorado, perdendo o Previsão daquele
+      // vendedor).
+      let previsaoBase = null;
+      if((row[base]||'').trim().toUpperCase()==='PREVISÃO') previsaoBase = base;
+      else if(base>0 && (row[base-1]||'').trim().toUpperCase()==='PREVISÃO') previsaoBase = base-1;
+      if(previsaoBase!==null){
+        // A planilha já mantém aqui os totais oficiais: MENSALIDADE (+6) + PÓS-PAGO
+        // (+7) = bruto vendido, e o valor logo depois do rótulo "CANCELAMENTO" (+9)
+        // = o churn do mês. Lê o churn direto daqui — é a fonte de verdade, porque
+        // na planilha o cancelamento é marcado pela COR da linha e nem sempre o
         // status da linha chega a virar "CHURN".
-        const cancelIdx = b.map(x=>(x||'').trim().toUpperCase()).indexOf('CANCELAMENTO');
+        const mensalidadeV = toFloatBR(row[previsaoBase+6]);
+        const pospagoV = toFloatBR(row[previsaoBase+7]);
+        const cancelLabel = (row[previsaoBase+8]||'').trim().toUpperCase();
+        const cancelamentoV = cancelLabel==='CANCELAMENTO' ? toFloatBR(row[previsaoBase+9]) : 0;
         if(!previsaoSoma) previsaoSoma = {mensalidade:0, pospago:0, cancelamento:0};
-        previsaoSoma.mensalidade += toFloatBR(mensalidade);
-        previsaoSoma.pospago += toFloatBR(pospago);
-        previsaoSoma.cancelamento += (cancelIdx>=0 && cancelIdx+1<b.length) ? toFloatBR(b[cancelIdx+1]) : 0;
+        previsaoSoma.mensalidade += mensalidadeV;
+        previsaoSoma.pospago += pospagoV;
+        previsaoSoma.cancelamento += cancelamentoV;
         continue;
       }
+      const b = row.slice(base, base+13);
+      const [data, plfin, aluno, fonte, plano, opcao, mensalidade, pospago, contato, pagamento, dia, status, obs] = b;
       const alunoClean = (aluno||'').trim();
       const valor = toFloatBR(mensalidade) + toFloatBR(pospago);
       if(!alunoClean){
