@@ -1602,28 +1602,20 @@ function renderHome(){
   const sqlCount = kommoLeads.filter(l=>l.sql).length;
 
   const sales = fechSalesInPeriod();          // TODO registro do mês (qualquer status)
-  const churnSales = sales.filter(s=>s.status==='CHURN');
-  // Card "Vendas": só vendas que realmente fecharam (Pago+A Receber+Churn) E que
-  // vieram de canal pago (Tráfego do Meta Ads ou LinkBio) — não é "todo
-  // registro" como as outras métricas desta página, que continuam olhando tudo.
+  // Card "Vendas" e TUDO mais nesta página: só vendas que realmente fecharam
+  // (Pago+A Receber+Churn) E que vieram de canal pago (Tráfego do Meta Ads ou
+  // LinkBio) — a pedido explícito, nenhuma métrica aqui mistura indicação/
+  // orgânico/presencial, nem "Valor bruto vendido" (que antes lia a linha
+  // "Previsão" da planilha, mas essa célula é de todos os canais e não dá pra
+  // separar — por isso agora é recalculada a partir das vendas de canal pago).
   const vendasCanalPago = sales.filter(r=>
     FECH_COUNT_STATUSES.has(r.status) && (acqCanal(r)==='trafego' || acqCanal(r)==='linkbio')
   );
-  const bruto = sales.reduce((s,r)=>s+r.mensalidade+r.pospago,0);
-  // "Valor bruto vendido" = a linha "PREVISÃO" da planilha, lida direto do CSV —
-  // igual à página de Fechamento (ver comentário lá). "bruto"/"sales" agora somam
-  // todos os registros do período, usados no CAC e Valor líquido abaixo.
-  const totalEntriesHome = sales;
-  const previsaoPeriodo = previsaoParaPeriodo();   // já soma só os meses do período selecionado
-  const brutoVendido = previsaoPeriodo
-    ? previsaoPeriodo.mensalidade + previsaoPeriodo.pospago
-    : totalEntriesHome.reduce((s,r)=>s+r.mensalidade+r.pospago,0);
-  // Churn em R$ = valor CANCELAMENTO da linha "PREVISÃO" da planilha (fonte de
-  // verdade — a planilha marca churn pela cor da linha, não só pelo status).
-  // Só cai na soma das linhas com status CHURN se a planilha não trouxer esse total.
-  const brutoChurn = (previsaoPeriodo && previsaoPeriodo.cancelamento!=null)
-    ? previsaoPeriodo.cancelamento
-    : churnSales.reduce((s,r)=>s+r.mensalidade+r.pospago,0);
+  const churnCanalPago = vendasCanalPago.filter(r=>r.status==='CHURN');
+  const valorDeHome = arr => arr.reduce((s,r)=>s+r.mensalidade+r.pospago,0);
+  const bruto = valorDeHome(vendasCanalPago);
+  const brutoVendido = bruto;
+  const brutoChurn = valorDeHome(churnCanalPago);
   const liquido = bruto - brutoChurn;
   // Taxa de conversão usa a mesma contagem do card "Vendas" (canal pago, Pago+A
   // Receber+Churn) — antes dividia pelos 129 registros de qualquer status/canal,
@@ -1633,7 +1625,6 @@ function renderHome(){
   // o investimento em ads por TODO registro (inclusive indicação/orgânico, que não
   // custou nada de anúncio) diluía o número e não media o custo de aquisição pago
   // de verdade.
-  const churnCanalPago = vendasCanalPago.filter(r=>r.status==='CHURN');
   const cac = vendasCanalPago.length>0 ? totalInvest/vendasCanalPago.length : null;
 
   document.getElementById('homeKpis').innerHTML = [
@@ -1642,7 +1633,7 @@ function renderHome(){
     kpiTile('Leads gerados', fmtInt(leadGenLeads), 'Meta Ads no período', 'var(--c-trafego)'),
     kpiTile('Vendas', fmtInt(vendasCanalPago.length), 'Pago + a receber + churn, só de quem veio de canal pago (Tráfego Meta Ads ou LinkBio)'),
     kpiTileRing('Taxa de conversão', conversao, `${fmtInt(vendasCanalPago.length)} vendas de canal pago ÷ ${fmtInt(leadsGerados)} leads do Kommo no período`),
-    kpiTile('Valor bruto vendido', fmtCurrency(brutoVendido), 'Mensalidade + pós-pago da linha "Previsão" da planilha (não recalculado a partir das linhas)'),
+    kpiTile('Valor bruto vendido', fmtCurrency(brutoVendido), 'Mensalidade + pós-pago das vendas de canal pago (Tráfego/LinkBio)'),
     kpiTile('CAC', cac!==null?fmtCurrency(cac):'—', `Investimento Meta Ads ÷ ${fmtInt(vendasCanalPago.length)} vendas de canal pago`, 'var(--c-trafego)'),
     kpiTile('Valor líquido', fmtCurrency(liquido), `Valor bruto vendido − ${fmtCurrency(brutoChurn)} de churn (valor CANCELAMENTO da planilha)`),
     kpiTile('Churn', fmtInt(churnCanalPago.length), `Vendas de canal pago com status CHURN · ${vendasCanalPago.length>0?fmtPct(churnCanalPago.length/vendasCanalPago.length*100):'—'} das vendas de canal pago`, 'var(--critical)'),
@@ -1891,14 +1882,12 @@ function renderFechamentoPage(){
   const aReceber = aReceberAllChannels.filter(isCanalPago);
   const pago = pagoAllChannels.filter(isCanalPago);
   const bruto = valorDe([...pago, ...aReceber, ...churn]);
-  // "Valor total de vendas" = a linha "PREVISÃO" da própria planilha (Mensalidade +
-  // Pós-pago do rodapé), lida direto do CSV — não recalculado a partir das vendas,
-  // e por isso é a ÚNICA métrica desta página que ainda soma todos os canais
-  // (a planilha não guarda esse total quebrado por canal pago x resto).
-  const previsaoPeriodo = previsaoParaPeriodo();   // já soma só os meses do período selecionado
-  const brutoVendido = previsaoPeriodo
-    ? previsaoPeriodo.mensalidade + previsaoPeriodo.pospago
-    : valorDe(totalEntries);
+  // "Valor total de vendas" antes lia a linha "Previsão" da planilha direto —
+  // mas essa célula é de todos os canais (não dá pra separar por canal dentro
+  // dela), e a pedido explícito esta página só mostra canal pago em tudo. Por
+  // isso agora é só "bruto" mesmo (recalculado a partir das vendas de canal
+  // pago), sem exceção nenhuma na página.
+  const brutoVendido = bruto;
   // Churn em R$ = soma das vendas de canal pago com status CHURN. (Antes vinha
   // da linha "Previsão" da planilha, que é mais precisa pq a planilha marca
   // churn pela COR da linha — mas aquele número é de todos os canais, não dá
@@ -2095,7 +2084,7 @@ function renderFechamentoPage(){
   // indicação/orgânico/presencial.
   document.getElementById('fechKpis').innerHTML = [
     kpiTile('Vendas no período', fmtInt(vendasFechadas.length), `Canal pago (Tráfego/LinkBio): ${fmtInt(pago.length)} pago · ${fmtInt(aReceber.length)} a receber · ${fmtInt(churn.length)} churn. Negociação/sem status têm cards próprios; outros canais não entram em nada nesta página.`),
-    kpiTile('Valor total de vendas', fmtCurrency(brutoVendido), 'Mensalidade + pós-pago da linha "Previsão" da planilha — ÚNICA métrica desta página com todos os canais (célula única, não dá pra separar por canal)'),
+    kpiTile('Valor total de vendas', fmtCurrency(brutoVendido), 'Mensalidade + pós-pago, canal pago (Tráfego/LinkBio)'),
     kpiTile('Churn', fmtInt(churn.length), `Canal pago com status CHURN · ${vendasFechadas.length>0?fmtPct(churn.length/vendasFechadas.length*100):'—'} das vendas de canal pago`, 'var(--critical)'),
     kpiTile('Em negociação', fmtInt(negociacao.length), `Linhas com status NEGOCIAÇÃO · ${fmtCurrency(valorDe(negociacao))} ainda não fechado (não conta em nenhuma métrica de receita)`, 'var(--warning)'),
     kpiTile('Sem status na planilha', fmtInt(semStatus.length), 'Registro com nome mas STATUS vazio (e que não herdou status de nenhuma linha acima) — conta em "Vendas no período", não conta como fechado', 'var(--c-outro)'),
@@ -2193,13 +2182,7 @@ function renderFechamentoPage(){
   }
   const churnNoteEl = document.getElementById('fechChurnNote');
   if(churnNoteEl){
-    const usouPlanilha = previsaoPeriodo && previsaoPeriodo.cancelamento!=null;
-    const diff = brutoChurn - churnLabeladoValor;
-    if(usouPlanilha && Math.abs(diff) >= 0.5){
-      churnNoteEl.textContent = `Total de churn: ${fmtCurrency(brutoChurn)} — vem do CANCELAMENTO da linha "Previsão" da planilha. As ${fmtInt(churn.length)} linhas abaixo têm status CHURN e somam ${fmtCurrency(churnLabeladoValor)}; a diferença de ${fmtCurrency(Math.abs(diff))} são cancelamentos marcados só pela cor da linha, sem o status atualizado.`;
-    } else {
-      churnNoteEl.textContent = `${fmtInt(churn.length)} linhas com status CHURN, somando ${fmtCurrency(brutoChurn)}.`;
-    }
+    churnNoteEl.textContent = `${fmtInt(churn.length)} linhas com status CHURN de canal pago, somando ${fmtCurrency(brutoChurn)}.`;
   }
   document.getElementById('fechChurnTable').innerHTML = `
     <thead><tr><th>Data</th><th>Aluno</th><th>Plano</th><th>Valor</th><th>Motivo (Observação)</th></tr></thead>
@@ -2247,7 +2230,7 @@ function renderFechamentoPage(){
   const arrNovo = mrrNovo*12;
   const arrPerdido = brutoChurn*12;
   const healthRows = [
-    ['Bruto vendido (linha "Previsão" da planilha — único valor com todos os canais, célula única)', fmtCurrency(brutoVendido)],
+    ['Bruto vendido (canal pago)', fmtCurrency(brutoVendido)],
     ['Vendas validadas (pago + a receber, canal pago)', fmtCurrency(validado)],
     ['Já está no caixa do Superação (status Pago, canal pago)', fmtCurrency(receitaReal)],
     ['Ainda vamos receber (status A Receber, canal pago)', fmtCurrency(posPagoPendente)],
