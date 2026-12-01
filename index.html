@@ -634,13 +634,12 @@
       <summary>Como interpretar essas métricas (clique pra abrir)</summary>
       <div class="acq-legend-body">
         <div><b>Investimento total (Meta Ads)</b> — quanto foi gasto em anúncios no período selecionado.</div>
-        <div><b>Vendas novas</b> — vendas que fecharam por algum canal: Pago + A Receber + Churn (o churn conta porque a venda aconteceu — o canal converteu; quem não segurou o aluno depois foi o Studio). Fica de fora negociação em aberto e sem status (ainda não fechou nada) e upsell/complemento de quem já é aluno (avaliação, dia adicional, taxa de matrícula, fonte UpSell). É o denominador do CAC.</div>
+        <div><b>Vendas novas</b> — vendas de canal pago (Tráfego/LinkBio) que fecharam: Pago + A Receber + Churn (o churn conta porque a venda aconteceu — o canal converteu; quem não segurou o aluno depois foi o Studio). Fica de fora negociação em aberto e sem status (ainda não fechou nada), upsell/complemento de quem já é aluno (avaliação, dia adicional, taxa de matrícula, fonte UpSell) e qualquer venda de indicação/orgânico/presencial. É o denominador do CAC pago.</div>
         <div><b>CAC pago</b> — quanto custou, em média, cada venda nova que veio de canal pago (Tráfego/Anúncios ou LinkBio). É o número certo pra decidir se vale investir mais em ads.</div>
-        <div><b>CAC blended</b> — mesma conta, mas dividida por TODAS as vendas novas, incluindo indicação/orgânico que não custaram anúncio. Fica menor que o CAC pago porque "dilui" com vendas gratuitas — é só contexto, não usar pra decisão de investimento.</div>
         <div><b>Ticket médio</b> — quanto, em média, um aluno novo daquela modalidade paga por mês.</div>
         <div><b>LTV (Lifetime Value)</b> — quanto um aluno médio deve gerar de receita durante todo o tempo que fica treinando: ticket médio × tempo médio de permanência (hoje uma estimativa do time, ainda não calculada com churn real).</div>
-        <div><b>LTV/CAC</b> — quantas vezes o valor que um aluno gera paga o custo de trazer ele. Acima de 3x costuma ser saudável; abaixo de 1x é prejuízo. Sempre calculado sobre o CAC pago, nunca o blended.</div>
-        <div class="acq-legend-warn"><b>Atenção:</b> o tile "CAC" mais acima nesta página já é o mesmo número do "CAC pago" daqui (canal pago, Tráfego + LinkBio). O "CAC blended" abaixo é só contexto — mostra o que o CAC seria se contasse indicação/orgânico também (sem custo de anúncio), nunca usar pra decisão de investimento.</div>
+        <div><b>LTV/CAC</b> — quantas vezes o valor que um aluno gera paga o custo de trazer ele. Acima de 3x costuma ser saudável; abaixo de 1x é prejuízo.</div>
+        <div class="acq-legend-warn"><b>Atenção:</b> todos os números desta página são só de canal pago (Tráfego Meta Ads + LinkBio) — indicação, orgânico e presencial não entram em nenhuma métrica aqui.</div>
       </div>
     </details>
     <div class="card" id="acqPartialNote" style="display:none;margin-bottom:16px;border-color:var(--warning);">
@@ -1952,21 +1951,20 @@ function renderFechamentoPage(){
   function acqValor(r){ return r.mensalidade>0 ? r.mensalidade : r.pospago; }
   // acqCanal agora é global (ver perto de FECH_COUNT_STATUSES) — reusado pelo
   // card "Vendas" da Home.
-  // Vendas novas = aquisição de cliente novo de verdade: uma venda FECHOU por
-  // algum canal. Conta Pago + A Receber + Churn (o churn conta — o canal
-  // converteu, quem perdeu o aluno depois foi o Studio). FICA DE FORA:
-  // NEGOCIAÇÃO e sem status (ainda não fechou nada) e upsell/complemento de
-  // quem já é aluno (avaliação, dia adicional, taxa de matrícula, fonte UpSell).
-  // É o denominador do CAC — não pode ter negócio em aberto aqui.
+  // Vendas novas = aquisição de cliente novo de verdade, de canal pago: uma
+  // venda FECHOU (Pago + A Receber + Churn — o churn conta, o canal converteu,
+  // quem perdeu o aluno depois foi o Studio), veio de Tráfego Meta Ads ou
+  // LinkBio, e não é upsell/complemento de quem já é aluno (avaliação, dia
+  // adicional, taxa de matrícula, fonte UpSell). FICA DE FORA: NEGOCIAÇÃO, sem
+  // status, e qualquer venda de indicação/orgânico/presencial — a página
+  // inteira só trabalha com canal pago. É o denominador do CAC pago.
   const vendasNovas = totalEntries.filter(r=>
-    (r.status==='PAGO' || r.status==='A RECEBER' || r.status==='CHURN') && !acqIsAddon(r)
+    (r.status==='PAGO' || r.status==='A RECEBER' || r.status==='CHURN') && !acqIsAddon(r) && isCanalPago(r)
   );
   const vendasNovasTrafego = vendasNovas.filter(r=>acqCanal(r)==='trafego');
   const vendasNovasLinkBio = vendasNovas.filter(r=>acqCanal(r)==='linkbio');
-  const vendasNovasOutros = vendasNovas.filter(r=>acqCanal(r)==='outros');
   const cacPago = (vendasNovasTrafego.length+vendasNovasLinkBio.length)>0
     ? totalInvest/(vendasNovasTrafego.length+vendasNovasLinkBio.length) : null;
-  const cacBlended = vendasNovas.length>0 ? totalInvest/vendasNovas.length : null;
 
   const avgRetention = state.settings.avgRetentionMonths || 7;
   document.getElementById('acqRetentionInput').value = avgRetention;
@@ -1979,8 +1977,8 @@ function renderFechamentoPage(){
     const ltvCacMod = (ltv!==null && cacPago) ? ltv/cacPago : null;
     return { modalidade:mod, count:arr.length, ticketMedio, ltv, ltvCac:ltvCacMod };
   });
-  // "Geral (blended)": ticket médio de TODAS as vendas novas (todos canais) — só o nome é
-  // "blended", o CAC usado pra razão LTV/CAC continua sendo sempre o CAC pago, nunca o blended.
+  // "Geral (blended)": ticket médio de TODAS as vendas novas (já só canal pago),
+  // juntando as 3 modalidades — "blended" aqui é sobre modalidade, não canal.
   const ticketMedioGeral = vendasNovas.length>0 ? vendasNovas.reduce((s,r)=>s+acqValor(r),0)/vendasNovas.length : null;
   const ltvGeral = ticketMedioGeral!==null ? ticketMedioGeral*avgRetention : null;
   const ltvCacGeral = (ltvGeral!==null && cacPago) ? ltvGeral/cacPago : null;
@@ -2284,12 +2282,10 @@ function renderFechamentoPage(){
   // ============ Renderização do módulo "Aquisição" (usa os valores computados acima) ============
   document.getElementById('acqKpis').innerHTML = [
     kpiTile('Investimento total (Meta Ads)', fmtCurrency(totalInvest), 'Período selecionado', 'var(--c-trafego)'),
-    kpiTile('Vendas novas', fmtInt(vendasNovas.length), 'Pago + A Receber + Churn · exclui negociação, sem status e upsell/addon'),
+    kpiTile('Vendas novas', fmtInt(vendasNovas.length), 'Canal pago (Tráfego/LinkBio) · Pago + A Receber + Churn · exclui negociação, sem status e upsell/addon'),
     kpiTile('Vendas novas — Tráfego', fmtInt(vendasNovasTrafego.length), 'Canal pago (Meta Ads)', 'var(--c-trafego)'),
     kpiTile('Vendas novas — LinkBio', fmtInt(vendasNovasLinkBio.length), 'Canal pago (link da bio)', 'var(--c-trafego)'),
-    kpiTile('Vendas novas — Outros canais', fmtInt(vendasNovasOutros.length), 'Indicação, orgânico, presencial etc.', 'var(--c-outro)'),
-    kpiTile('CAC pago', cacPago!==null?fmtCurrency(cacPago):'—', 'Investimento ÷ (vendas via Tráfego + LinkBio) — use esse pra comparar meses', 'var(--c-trafego)'),
-    kpiTile('CAC blended', cacBlended!==null?fmtCurrency(cacBlended):'—', 'Investimento ÷ todas as vendas novas — infla o resultado, só contexto', 'var(--c-outro)'),
+    kpiTile('CAC pago', cacPago!==null?fmtCurrency(cacPago):'—', 'Investimento ÷ (vendas via Tráfego + LinkBio)', 'var(--c-trafego)'),
   ].join('');
 
   const acqModalidadeNoteEl = document.getElementById('acqModalidadeNote');
