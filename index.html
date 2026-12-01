@@ -1629,7 +1629,12 @@ function renderHome(){
   // Receber+Churn) — antes dividia pelos 129 registros de qualquer status/canal,
   // inflando a taxa com venda que não tem nada a ver com o tráfego pago.
   const conversao = leadsGerados>0 ? (vendasCanalPago.length/leadsGerados*100) : null;
-  const cac = sales.length>0 ? totalInvest/sales.length : null;
+  // CAC desta página usa a mesma contagem do card "Vendas" (canal pago) — dividir
+  // o investimento em ads por TODO registro (inclusive indicação/orgânico, que não
+  // custou nada de anúncio) diluía o número e não media o custo de aquisição pago
+  // de verdade.
+  const churnCanalPago = vendasCanalPago.filter(r=>r.status==='CHURN');
+  const cac = vendasCanalPago.length>0 ? totalInvest/vendasCanalPago.length : null;
 
   document.getElementById('homeKpis').innerHTML = [
     kpiTile('Investimento total', fmtCurrency(totalInvest), 'Meta Ads no período', 'var(--c-trafego)'),
@@ -1638,24 +1643,24 @@ function renderHome(){
     kpiTile('Vendas', fmtInt(vendasCanalPago.length), 'Pago + a receber + churn, só de quem veio de canal pago (Tráfego Meta Ads ou LinkBio)'),
     kpiTileRing('Taxa de conversão', conversao, `${fmtInt(vendasCanalPago.length)} vendas de canal pago ÷ ${fmtInt(leadsGerados)} leads do Kommo no período`),
     kpiTile('Valor bruto vendido', fmtCurrency(brutoVendido), 'Mensalidade + pós-pago da linha "Previsão" da planilha (não recalculado a partir das linhas)'),
-    kpiTile('CAC', cac!==null?fmtCurrency(cac):'—', `Investimento Meta Ads ÷ ${fmtInt(sales.length)} registros de venda (todos os status). Para decisão de ads use o "CAC pago" da seção Aquisição`, 'var(--c-trafego)'),
+    kpiTile('CAC', cac!==null?fmtCurrency(cac):'—', `Investimento Meta Ads ÷ ${fmtInt(vendasCanalPago.length)} vendas de canal pago`, 'var(--c-trafego)'),
     kpiTile('Valor líquido', fmtCurrency(liquido), `Valor bruto vendido − ${fmtCurrency(brutoChurn)} de churn (valor CANCELAMENTO da planilha)`),
-    kpiTile('Churn', fmtInt(churnSales.length), `Linhas com status CHURN · ${sales.length>0?fmtPct(churnSales.length/sales.length*100):'—'} dos registros`, 'var(--critical)'),
+    kpiTile('Churn', fmtInt(churnCanalPago.length), `Vendas de canal pago com status CHURN · ${vendasCanalPago.length>0?fmtPct(churnCanalPago.length/vendasCanalPago.length*100):'—'} das vendas de canal pago`, 'var(--critical)'),
   ].join('');
 
   const spendItems = orderedModalityKeys(metaAgg).map(m=>({label:m,value:metaAgg[m].spend,color:colorForModality(m)}));
   renderPieChart('homeChartSpend', spendItems, {formatter:fmtCurrency});
 
-  // "Retenção líquida" = registros do mês menos os que já churnaram no mesmo
-  // mês — não é retenção da base toda de alunos, só o saldo de vendas novas
-  // do período (inclui negociação em aberto, que ainda nem fechou).
-  const retencaoLiquida = sales.length - churnSales.length;
+  // "Retenção líquida" = vendas de canal pago do mês menos as que já churnaram
+  // no mesmo mês — mesma contagem do card "Vendas"/"Churn" acima, não é
+  // retenção da base toda de alunos.
+  const retencaoLiquida = vendasCanalPago.length - churnCanalPago.length;
   const funnelItems = [
     {label:'Leads', value:leadsGerados, color:'#3987e5', hint:'Meta Ads no período'},
     {label:'MQL', value:mqlCount, color:'#199e70', hint:'Leads do Kommo marcados MQL'},
     {label:'SQL', value:sqlCount, color:'#c98500', hint:'Leads do Kommo marcados SQL'},
-    {label:'Vendas', value:sales.length, color:'#d55181', hint:'Todo registro do mês na planilha de Fechamento, qualquer status'},
-    {label:'Retenção líquida', value:retencaoLiquida, color:'#9085e9', hint:'Vendas do mês (todo status) − Churn do mês. Não mede a base de alunos antigos'},
+    {label:'Vendas', value:vendasCanalPago.length, color:'#d55181', hint:'Pago + a receber + churn, só de canal pago (Tráfego/LinkBio) — mesma contagem do card "Vendas" acima'},
+    {label:'Retenção líquida', value:retencaoLiquida, color:'#9085e9', hint:'Vendas de canal pago − Churn de canal pago. Não mede a base de alunos antigos'},
   ];
   renderBarChart('homeFunnelChart', funnelItems, {
     formatter: v => leadsGerados>0 ? `${fmtInt(v)} (${fmtPct(v/leadsGerados*100)})` : fmtInt(v),
