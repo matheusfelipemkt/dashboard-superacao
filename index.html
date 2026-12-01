@@ -1057,6 +1057,15 @@ function kommoLeadsInPeriod(){
    FECHAMENTO
    ============================================================ */
 const FECH_COUNT_STATUSES = new Set(['PAGO','A RECEBER','CHURN']);
+// Canal pago (Tráfego do Meta Ads ou LinkBio) x resto — usado tanto pela seção
+// Aquisição (CAC pago) quanto pelo card "Vendas" da Home, que só deve contar
+// quem veio de canal pago. Compartilhada pra não haver duas versões divergentes.
+function acqCanal(r){
+  const f = (r.fonte||'').toLowerCase();
+  if(f.includes('trafego')||f.includes('tráfego')) return 'trafego';
+  if(f.includes('linkbio')) return 'linkbio';
+  return 'outros';
+}
 
 // Normaliza a coluna OPÇÃO (ANUAL/MENSAL/SEMESTRAL/DIÁRIA/TAXA DE MAT./...) em 3 baldes
 // pra dar pra comparar venda mensal x anual x avulsa direto no dashboard.
@@ -1584,6 +1593,12 @@ function renderHome(){
 
   const sales = fechSalesInPeriod();          // TODO registro do mês (qualquer status)
   const churnSales = sales.filter(s=>s.status==='CHURN');
+  // Card "Vendas": só vendas que realmente fecharam (Pago+A Receber+Churn) E que
+  // vieram de canal pago (Tráfego do Meta Ads ou LinkBio) — não é "todo
+  // registro" como as outras métricas desta página, que continuam olhando tudo.
+  const vendasCanalPago = sales.filter(r=>
+    FECH_COUNT_STATUSES.has(r.status) && (acqCanal(r)==='trafego' || acqCanal(r)==='linkbio')
+  );
   const bruto = sales.reduce((s,r)=>s+r.mensalidade+r.pospago,0);
   // "Valor bruto vendido" = a linha "PREVISÃO" da planilha, lida direto do CSV —
   // igual à página de Fechamento (ver comentário lá). "bruto"/"sales" agora somam
@@ -1607,7 +1622,7 @@ function renderHome(){
     kpiTile('Investimento total', fmtCurrency(totalInvest), 'Meta Ads no período', 'var(--c-trafego)'),
     kpiTile('CPL médio', cplMedio!==null?fmtCurrency(cplMedio):'—', 'Campanhas de leads (form. + mensagens)', 'var(--c-trafego)'),
     kpiTile('Leads gerados', fmtInt(leadGenLeads), 'Meta Ads no período', 'var(--c-trafego)'),
-    kpiTile('Vendas', fmtInt(sales.length), 'Todo registro da aba do mês na planilha de Fechamento (qualquer status: pago, a receber, churn, negociação, sem status), sem linha duplicada'),
+    kpiTile('Vendas', fmtInt(vendasCanalPago.length), 'Pago + a receber + churn, só de quem veio de canal pago (Tráfego Meta Ads ou LinkBio)'),
     kpiTileRing('Taxa de conversão', conversao, `${fmtInt(sales.length)} registros de venda ÷ ${fmtInt(leadsGerados)} leads do Kommo no período`),
     kpiTile('Valor bruto vendido', fmtCurrency(brutoVendido), 'Mensalidade + pós-pago da linha "Previsão" da planilha (não recalculado a partir das linhas)'),
     kpiTile('CAC', cac!==null?fmtCurrency(cac):'—', `Investimento Meta Ads ÷ ${fmtInt(sales.length)} registros de venda (todos os status). Para decisão de ads use o "CAC pago" da seção Aquisição`, 'var(--c-trafego)'),
@@ -1922,12 +1937,8 @@ function renderFechamentoPage(){
     return false;
   }
   function acqValor(r){ return r.mensalidade>0 ? r.mensalidade : r.pospago; }
-  function acqCanal(r){
-    const f = (r.fonte||'').toLowerCase();
-    if(f.includes('trafego')||f.includes('tráfego')) return 'trafego';
-    if(f.includes('linkbio')) return 'linkbio';
-    return 'outros';
-  }
+  // acqCanal agora é global (ver perto de FECH_COUNT_STATUSES) — reusado pelo
+  // card "Vendas" da Home.
   // Vendas novas = aquisição de cliente novo de verdade: uma venda FECHOU por
   // algum canal. Conta Pago + A Receber + Churn (o churn conta — o canal
   // converteu, quem perdeu o aluno depois foi o Studio). FICA DE FORA:
